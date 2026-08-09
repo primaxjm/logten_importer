@@ -1,14 +1,16 @@
 // ============================================================
-// LOGTEN IMPORTER - V3
+// LOGTEN IMPORTER - V4
 //
 // Fonctionnalités :
-// - Lecture locale d'un fichier FlightProgram.ics
-// - Extraction des vols
+// - Lecture locale du fichier FlightProgram.ics
+// - Extraction des vols FLT
 // - Extraction des crewcodes
-// - Conservation des 5 PNC
-// - Sélection d'un seul vol
-// - Génération du JSON LogTen
-// - Génération de l'URL logten://
+// - Conservation CC + 4 PNC
+// - Complétion des équipages par rotation
+// - Sélection individuelle des vols
+// - Sélection / désélection de tous les vols
+// - Compteur de vols sélectionnés
+// - Import de plusieurs vols dans un seul paquet LogTen
 // ============================================================
 
 
@@ -16,22 +18,43 @@
 // VARIABLES GLOBALES
 // ============================================================
 
-// Contiendra les vols extraits du fichier ICS
+// Tableau contenant tous les vols extraits du fichier ICS
 let flights = [];
 
 
-// Récupération des éléments HTML
+// ============================================================
+// ÉLÉMENTS DE LA PAGE HTML
+// ============================================================
+
 const fileInput = document.getElementById("icsFile");
 const loadButton = document.getElementById("loadButton");
 const importButton = document.getElementById("importButton");
 
 const statusBox = document.getElementById("status");
-const tableBody = document.querySelector("#flightsTable tbody");
 
-const previewSection = document.getElementById("previewSection");
-const jsonPreview = document.getElementById("jsonPreview");
-const logtenUrlPreview = document.getElementById("logtenUrl");
-const openLogTenLink = document.getElementById("openLogTenLink");
+const tableBody =
+    document.querySelector("#flightsTable tbody");
+
+const selectAllCheckbox =
+    document.getElementById("selectAll");
+
+const selectionCount =
+    document.getElementById("selectionCount");
+
+const previewSection =
+    document.getElementById("previewSection");
+
+const previewSummary =
+    document.getElementById("previewSummary");
+
+const jsonPreview =
+    document.getElementById("jsonPreview");
+
+const logtenUrlPreview =
+    document.getElementById("logtenUrl");
+
+const openLogTenLink =
+    document.getElementById("openLogTenLink");
 
 
 // ============================================================
@@ -40,7 +63,7 @@ const openLogTenLink = document.getElementById("openLogTenLink");
 
 loadButton.addEventListener("click", () => {
 
-    // Vérification qu'un fichier est bien sélectionné
+    // Vérifie qu'un fichier a bien été sélectionné
     if (!fileInput.files.length) {
 
         afficherStatut(
@@ -60,7 +83,6 @@ loadButton.addEventListener("click", () => {
     );
 
 
-    // Lecture locale du fichier
     const reader = new FileReader();
 
 
@@ -79,7 +101,14 @@ loadButton.addEventListener("click", () => {
             afficherVols(flights);
 
 
-            // Cache une éventuelle ancienne prévisualisation
+            // Réinitialise la sélection
+            selectAllCheckbox.checked = false;
+            selectAllCheckbox.indeterminate = false;
+
+            mettreAJourCompteurSelection();
+
+
+            // Masque une éventuelle ancienne prévisualisation
             previewSection.hidden = true;
 
 
@@ -111,13 +140,14 @@ loadButton.addEventListener("click", () => {
     };
 
 
-    // Lecture du fichier au format UTF-8
+    // Lecture locale du fichier.
+    // Le planning n'est envoyé nulle part.
     reader.readAsText(file, "UTF-8");
 });
 
 
 // ============================================================
-// EXTRACTION DES VOLS
+// EXTRACTION DES VOLS DU FICHIER ICS
 // ============================================================
 
 function extraireVols(icsContent) {
@@ -125,18 +155,28 @@ function extraireVols(icsContent) {
     const resultats = [];
 
 
-    // Découpe le fichier en événements VEVENT
-    const events = icsContent.split("BEGIN:VEVENT");
+    // Découpe le calendrier en événements
+    const events =
+        icsContent.split("BEGIN:VEVENT");
 
 
     for (const event of events) {
 
 
         // ----------------------------------------------------
-        // Nous ne conservons que les vols FLT
+        // Nous ne conservons que les événements FLT
         // ----------------------------------------------------
 
         if (!event.includes("CATEGORIES:FLT")) {
+            continue;
+        }
+
+
+        // ----------------------------------------------------
+        // Ignore un éventuel vol explicitement annulé
+        // ----------------------------------------------------
+
+        if (event.includes("STATUS:CANCELLED")) {
             continue;
         }
 
@@ -147,14 +187,13 @@ function extraireVols(icsContent) {
         // Exemple :
         // UID:MJM#ActId:12726828#CmpId:2437421
         //
-        // Cet UID servira de flight_key LogTen.
+        // Il servira pour l'instant de flight_key LogTen.
         // ----------------------------------------------------
 
         let uid = "";
 
-        const uidMatch = event.match(
-            /UID:(.+)/
-        );
+        const uidMatch =
+            event.match(/UID:(.+)/);
 
         if (uidMatch) {
             uid = uidMatch[1].trim();
@@ -164,15 +203,14 @@ function extraireVols(icsContent) {
         // ----------------------------------------------------
         // ActId
         //
-        // Il permet de reconnaître plusieurs secteurs
-        // appartenant à une même rotation.
+        // Permet d'identifier plusieurs secteurs appartenant
+        // à la même rotation.
         // ----------------------------------------------------
 
         let actId = "";
 
-        const actIdMatch = uid.match(
-            /ActId:(\d+)/
-        );
+        const actIdMatch =
+            uid.match(/ActId:(\d+)/);
 
         if (actIdMatch) {
             actId = actIdMatch[1];
@@ -196,16 +234,21 @@ function extraireVols(icsContent) {
         }
 
 
-        const flightNumber = summaryMatch[1];
-        const from = summaryMatch[2];
-        const to = summaryMatch[3];
+        const flightNumber =
+            summaryMatch[1];
+
+        const from =
+            summaryMatch[2];
+
+        const to =
+            summaryMatch[3];
 
 
         // ----------------------------------------------------
         // DATE ET HEURE DE DÉPART
         //
         // Exemple :
-        // 20260811T082000Z
+        // DTSTART;VALUE=DATE-TIME:20260811T082000Z
         // ----------------------------------------------------
 
         let date = "";
@@ -219,13 +262,22 @@ function extraireVols(icsContent) {
 
         if (startMatch) {
 
-            const rawDate = startMatch[1];
+            const rawDate =
+                startMatch[1];
 
-            const year = rawDate.substring(0, 4);
-            const month = rawDate.substring(4, 6);
-            const day = rawDate.substring(6, 8);
+            const year =
+                rawDate.substring(0, 4);
 
-            date = `${day}/${month}/${year}`;
+            const month =
+                rawDate.substring(4, 6);
+
+            const day =
+                rawDate.substring(6, 8);
+
+
+            date =
+                `${day}/${month}/${year}`;
+
 
             scheduledOut =
                 startMatch[2] +
@@ -235,24 +287,38 @@ function extraireVols(icsContent) {
 
         // ----------------------------------------------------
         // DATE ET HEURE D'ARRIVÉE
+        //
+        // La date d'arrivée est séparée de celle du départ
+        // pour gérer correctement les vols passant minuit.
         // ----------------------------------------------------
 
         let arrivalDate = "";
         let scheduledIn = "";
 
+
         const endMatch = event.match(
             /DTEND;VALUE=DATE-TIME:(\d{8})T(\d{2})(\d{2})\d{2}Z/
         );
 
+
         if (endMatch) {
 
-            const rawDate = endMatch[1];
+            const rawDate =
+                endMatch[1];
 
-            const year = rawDate.substring(0, 4);
-            const month = rawDate.substring(4, 6);
-            const day = rawDate.substring(6, 8);
+            const year =
+                rawDate.substring(0, 4);
 
-            arrivalDate = `${day}/${month}/${year}`;
+            const month =
+                rawDate.substring(4, 6);
+
+            const day =
+                rawDate.substring(6, 8);
+
+
+            arrivalDate =
+                `${day}/${month}/${year}`;
+
 
             scheduledIn =
                 endMatch[2] +
@@ -274,14 +340,13 @@ function extraireVols(icsContent) {
 
         if (descriptionMatch) {
 
-            description = descriptionMatch[1];
+            description =
+                descriptionMatch[1];
 
-            // Transformation des "\n" ICS
-            // en vrais retours à la ligne
-            description = description.replace(
-                /\\n/g,
-                "\n"
-            );
+            // Les "\n" du fichier ICS deviennent
+            // de vrais retours à la ligne.
+            description =
+                description.replace(/\\n/g, "\n");
         }
 
 
@@ -296,18 +361,22 @@ function extraireVols(icsContent) {
         // Exemple :
         // T:MJM-GED
 
-        const technicalCrewMatch = description.match(
-            /T:([A-Z0-9]+)-([A-Z0-9]+)/
-        );
+        const technicalCrewMatch =
+            description.match(
+                /T:([A-Z0-9]+)-([A-Z0-9]+)/
+            );
 
 
         if (technicalCrewMatch) {
 
-            const pilot1 = technicalCrewMatch[1];
-            const pilot2 = technicalCrewMatch[2];
+            const pilot1 =
+                technicalCrewMatch[1];
+
+            const pilot2 =
+                technicalCrewMatch[2];
 
 
-            // MJM est toujours le PIC
+            // Sur ce planning MJM correspond au CDB
             if (pilot1 === "MJM") {
 
                 pic = pilot1;
@@ -322,7 +391,8 @@ function extraireVols(icsContent) {
 
             else {
 
-                // Sécurité au cas où le format change
+                // Solution de repli si un jour
+                // le format du planning évolue.
                 pic = pilot1;
                 sic = pilot2;
             }
@@ -344,10 +414,14 @@ function extraireVols(icsContent) {
         // Exemple :
         //
         // C:MQS-CSH-GGR-ZRA-YSO
+        //
+        // MQS = CC
+        // quatre codes suivants = PNC
 
-        const cabinCrewMatch = description.match(
-            /(?:^|\n)C:([A-Z0-9-]+)/
-        );
+        const cabinCrewMatch =
+            description.match(
+                /(?:^|\n)C:([A-Z0-9-]+)/
+            );
 
 
         if (cabinCrewMatch) {
@@ -356,20 +430,25 @@ function extraireVols(icsContent) {
                 cabinCrewMatch[1].split("-");
 
 
-            // Premier code = Chef de cabine
-            purser = crewCodes[0] || "";
+            purser =
+                crewCodes[0] || "";
 
+            attendant1 =
+                crewCodes[1] || "";
 
-            // Quatre codes suivants = PNC
-            attendant1 = crewCodes[1] || "";
-            attendant2 = crewCodes[2] || "";
-            attendant3 = crewCodes[3] || "";
-            attendant4 = crewCodes[4] || "";
+            attendant2 =
+                crewCodes[2] || "";
+
+            attendant3 =
+                crewCodes[3] || "";
+
+            attendant4 =
+                crewCodes[4] || "";
         }
 
 
         // ====================================================
-        // CRÉATION DE L'OBJET VOL
+        // AJOUT DU VOL AU TABLEAU
         // ====================================================
 
         resultats.push({
@@ -411,19 +490,21 @@ function extraireVols(icsContent) {
 
     // ========================================================
     // COMPLÉTION DES ÉQUIPAGES
-    // ========================================================
     //
-    // Certains secteurs ne contiennent pas à nouveau
-    // les crewcodes.
+    // Certains secteurs n'ont pas les crewcodes dans leur
+    // DESCRIPTION.
     //
-    // Nous récupérons alors l'équipage du secteur précédent
-    // SI l'ActId est identique.
+    // Si l'ActId est identique, on reprend l'équipage du
+    // secteur précédent de la même rotation.
     // ========================================================
 
     for (let i = 1; i < resultats.length; i++) {
 
-        const current = resultats[i];
-        const previous = resultats[i - 1];
+        const current =
+            resultats[i];
+
+        const previous =
+            resultats[i - 1];
 
 
         if (
@@ -470,7 +551,8 @@ function afficherVols(listeVols) {
 
     listeVols.forEach((flight, index) => {
 
-        const row = document.createElement("tr");
+        const row =
+            document.createElement("tr");
 
 
         row.innerHTML = `
@@ -513,32 +595,151 @@ function afficherVols(listeVols) {
 
         tableBody.appendChild(row);
     });
+
+
+    // --------------------------------------------------------
+    // Ajoute un événement à chaque case individuelle
+    // --------------------------------------------------------
+
+    document
+        .querySelectorAll(".flightCheckbox")
+        .forEach(checkbox => {
+
+            checkbox.addEventListener(
+                "change",
+                mettreAJourCompteurSelection
+            );
+
+        });
 }
 
 
 // ============================================================
-// PRÉPARATION DE L'IMPORT LOGTEN
+// TOUT SÉLECTIONNER / TOUT DÉSÉLECTIONNER
 // ============================================================
 
-importButton.addEventListener("click", () => {
+selectAllCheckbox.addEventListener("change", () => {
+
+    const checkboxes =
+        document.querySelectorAll(
+            ".flightCheckbox"
+        );
 
 
-    // Récupère toutes les cases cochées
+    checkboxes.forEach(checkbox => {
+
+        checkbox.checked =
+            selectAllCheckbox.checked;
+
+    });
+
+
+    mettreAJourCompteurSelection();
+});
+
+
+// ============================================================
+// COMPTEUR DE SÉLECTION
+// ============================================================
+
+function mettreAJourCompteurSelection() {
+
+    const all =
+        document.querySelectorAll(
+            ".flightCheckbox"
+        );
+
+
     const selected =
         document.querySelectorAll(
             ".flightCheckbox:checked"
         );
 
 
+    const nombre =
+        selected.length;
+
+
     // --------------------------------------------------------
-    // Pour ce premier test :
-    // exactement UN vol doit être sélectionné.
+    // Texte du compteur
     // --------------------------------------------------------
 
-    if (selected.length === 0) {
+    if (nombre === 0) {
+
+        selectionCount.textContent =
+            "0 vol sélectionné";
+
+    }
+
+    else if (nombre === 1) {
+
+        selectionCount.textContent =
+            "1 vol sélectionné";
+
+    }
+
+    else {
+
+        selectionCount.textContent =
+            `${nombre} vols sélectionnés`;
+    }
+
+
+    // --------------------------------------------------------
+    // État de la case "Tout sélectionner"
+    // --------------------------------------------------------
+
+    if (all.length === 0) {
+
+        selectAllCheckbox.checked = false;
+        selectAllCheckbox.indeterminate = false;
+
+        return;
+    }
+
+
+    if (nombre === 0) {
+
+        selectAllCheckbox.checked = false;
+        selectAllCheckbox.indeterminate = false;
+
+    }
+
+    else if (nombre === all.length) {
+
+        selectAllCheckbox.checked = true;
+        selectAllCheckbox.indeterminate = false;
+
+    }
+
+    else {
+
+        // Affiche le petit état intermédiaire
+        // lorsque seulement une partie est cochée.
+        selectAllCheckbox.checked = false;
+        selectAllCheckbox.indeterminate = true;
+    }
+}
+
+
+// ============================================================
+// IMPORT DES VOLS SÉLECTIONNÉS
+// ============================================================
+
+importButton.addEventListener("click", () => {
+
+
+    const selectedCheckboxes =
+        document.querySelectorAll(
+            ".flightCheckbox:checked"
+        );
+
+
+    // Aucun vol sélectionné
+    if (selectedCheckboxes.length === 0) {
 
         afficherStatut(
-            "Sélectionnez un vol à importer.",
+            "Sélectionnez au moins un vol à importer.",
             "error"
         );
 
@@ -546,32 +747,83 @@ importButton.addEventListener("click", () => {
     }
 
 
-    if (selected.length > 1) {
+    // --------------------------------------------------------
+    // Récupère les vols correspondant aux cases cochées
+    // --------------------------------------------------------
 
-        afficherStatut(
-            "Pour le premier test, sélectionnez un seul vol.",
-            "error"
+    const selectedFlights =
+        Array.from(selectedCheckboxes)
+            .map(checkbox => {
+
+                const index =
+                    Number(
+                        checkbox.dataset.index
+                    );
+
+                return flights[index];
+            });
+
+
+    // --------------------------------------------------------
+    // Création d'une entité LogTen par vol
+    // --------------------------------------------------------
+
+    const entities =
+        selectedFlights.map(
+            creerEntiteLogTen
         );
 
-        return;
-    }
+
+    // --------------------------------------------------------
+    // Création du paquet complet
+    // --------------------------------------------------------
+
+    const packageLogTen = {
+
+        metadata: {
+
+            application:
+                "LogTen Importer",
+
+            version:
+                "1.0",
+
+            serviceID:
+                "com.maguin.logtenimporter",
+
+            dateFormat:
+                "dd/MM/yyyy",
+
+            dateAndTimeFormat:
+                "dd/MM/yyyy HH:mm",
+
+            // Les horaires du planning sont en UTC / Zulu
+            timesAreZulu:
+                true,
+
+            // Les valeurs MJM, GED, MQS...
+            // sont utilisées comme ID des personnes.
+            addCrewUsingID:
+                true
+        },
 
 
-    // Index du vol sélectionné
-    const index =
-        Number(selected[0].dataset.index);
+        // Tous les vols sélectionnés sont placés
+        // dans le même tableau entities.
+        entities:
+            entities
+    };
 
 
-    const flight = flights[index];
+    // ========================================================
+    // CONVERSION JSON
+    // ========================================================
+
+    const jsonCompact =
+        JSON.stringify(packageLogTen);
 
 
-    // Création du paquet LogTen
-    const packageLogTen =
-        creerPackageLogTen(flight);
-
-
-    // Conversion en JSON
-    const json =
+    const jsonLisible =
         JSON.stringify(
             packageLogTen,
             null,
@@ -579,43 +831,46 @@ importButton.addEventListener("click", () => {
         );
 
 
-    // --------------------------------------------------------
-    // Création de l'URL LogTen
-    //
-    // encodeURIComponent protège les caractères spéciaux
-    // du JSON lors de son insertion dans l'URL.
-    // --------------------------------------------------------
+    // ========================================================
+    // CRÉATION DE L'URL LOGTEN
+    // ========================================================
 
     const url =
         "logten://v2/addEntities?package=" +
-        encodeURIComponent(
-            JSON.stringify(packageLogTen)
-        );
+        encodeURIComponent(jsonCompact);
 
 
-    // Affichage du JSON
-    jsonPreview.value = json;
+    // ========================================================
+    // PRÉVISUALISATION
+    // ========================================================
+
+    jsonPreview.value =
+        jsonLisible;
 
 
-    // Affichage de l'URL
-    logtenUrlPreview.value = url;
+    logtenUrlPreview.value =
+        url;
 
 
-    // Préparation du lien cliquable
-    openLogTenLink.href = url;
+    openLogTenLink.href =
+        url;
 
 
-    // Affiche la zone de contrôle
-    previewSection.hidden = false;
+    previewSummary.textContent =
+        `${selectedFlights.length} vol(s) prêt(s) à être importé(s) dans LogTen.`;
+
+
+    previewSection.hidden =
+        false;
 
 
     afficherStatut(
-        `Import du vol ${flight.flightNumber} préparé. Vérifiez les données ci-dessous.`,
+        `${selectedFlights.length} vol(s) prêt(s) pour l'import LogTen.`,
         "success"
     );
 
 
-    // Descend automatiquement vers la prévisualisation
+    // Descend jusqu'à la zone d'import
     previewSection.scrollIntoView({
         behavior: "smooth"
     });
@@ -623,14 +878,14 @@ importButton.addEventListener("click", () => {
 
 
 // ============================================================
-// CRÉATION DU PAQUET JSON LOGTEN
+// CRÉATION D'UNE ENTITÉ FLIGHT LOGTEN
 // ============================================================
 
-function creerPackageLogTen(flight) {
+function creerEntiteLogTen(flight) {
 
 
     // --------------------------------------------------------
-    // Transformation de 0820 en 08:20
+    // Conversion 0820 -> 08:20
     // --------------------------------------------------------
 
     const heureDepart =
@@ -646,109 +901,104 @@ function creerPackageLogTen(flight) {
 
 
     // --------------------------------------------------------
-    // Construction du vol LogTen
+    // Informations principales du vol
     // --------------------------------------------------------
 
     const entity = {
 
-        // Obligatoire pour identifier le type d'objet
-        entity_name: "Flight",
+        entity_name:
+            "Flight",
 
 
-        // Identifiant unique provenant directement du planning
-        flight_key: flight.uid,
+        // Identifiant unique du vol
+        flight_key:
+            flight.uid,
 
 
-        // Date du vol
-        flight_flightDate: flight.date,
+        flight_flightDate:
+            flight.date,
 
 
-        // Numéro de vol
-        flight_flightNumber: flight.flightNumber,
+        flight_flightNumber:
+            flight.flightNumber,
 
 
-        // Aéroports
-        flight_from: flight.from,
-        flight_to: flight.to,
+        flight_from:
+            flight.from,
 
 
-        // Horaires planifiés
+        flight_to:
+            flight.to,
+
+
         flight_scheduledDepartureTime:
             `${flight.date} ${heureDepart}`,
 
+
+        // Utilise bien la date réelle d'arrivée.
+        // Important lorsqu'un vol passe minuit.
         flight_scheduledArrivalTime:
-            `${flight.arrivalDate} ${heureArrivee}`,
-
-
-        // Équipage technique
-        flight_selectedCrewPIC: flight.pic,
-
-        flight_selectedCrewSIC: flight.sic,
-
-
-        // Chef de cabine
-        flight_selectedCrewPurser:
-            flight.purser,
-
-
-        // PNC
-        flight_selectedCrewFlightAttendant:
-            flight.attendant1,
-
-        flight_selectedCrewFlightAttendant2:
-            flight.attendant2,
-
-        flight_selectedCrewFlightAttendant3:
-            flight.attendant3,
-
-        flight_selectedCrewFlightAttendant4:
-            flight.attendant4
+            `${flight.arrivalDate} ${heureArrivee}`
     };
 
 
-    // --------------------------------------------------------
-    // Paquet complet attendu par LogTen
-    // --------------------------------------------------------
+    // ========================================================
+    // ÉQUIPAGE
+    //
+    // On n'ajoute un champ que si un crewcode existe.
+    // Cela évite d'envoyer une chaîne vide à LogTen.
+    // ========================================================
 
-    return {
+    if (flight.pic) {
 
-        metadata: {
-
-            // Nom qui sera présenté par LogTen
-            application: "LogTen Importer",
-
-            version: "1.0",
-
-
-            // Identifiant stable de notre application
-            serviceID:
-                "com.maguin.logtenimporter",
+        entity.flight_selectedCrewPIC =
+            flight.pic;
+    }
 
 
-            // Format des dates utilisées plus haut
-            dateFormat:
-                "dd/MM/yyyy",
+    if (flight.sic) {
 
-            dateAndTimeFormat:
-                "dd/MM/yyyy HH:mm",
-
-
-            // Les horaires du fichier ICS sont en Zulu
-            timesAreZulu: true,
+        entity.flight_selectedCrewSIC =
+            flight.sic;
+    }
 
 
-            // Très important :
-            // les valeurs MJM, GED, MQS, etc.
-            // doivent être interprétées comme les ID crew
-            addCrewUsingID: true
-        },
+    if (flight.purser) {
+
+        entity.flight_selectedCrewPurser =
+            flight.purser;
+    }
 
 
-        // Liste des vols à créer
-        entities: [
-            entity
-        ]
-    };
+    if (flight.attendant1) {
+
+        entity.flight_selectedCrewFlightAttendant =
+            flight.attendant1;
+    }
+
+
+    if (flight.attendant2) {
+
+        entity.flight_selectedCrewFlightAttendant2 =
+            flight.attendant2;
+    }
+
+
+    if (flight.attendant3) {
+
+        entity.flight_selectedCrewFlightAttendant3 =
+            flight.attendant3;
+    }
+
+
+    if (flight.attendant4) {
+
+        entity.flight_selectedCrewFlightAttendant4 =
+            flight.attendant4;
+    }
+
+
+    return entity;
 }
 
 
@@ -758,24 +1008,34 @@ function creerPackageLogTen(flight) {
 
 function afficherStatut(message, type) {
 
-    statusBox.textContent = message;
+    statusBox.textContent =
+        message;
 
 
     if (type === "success") {
 
-        statusBox.style.background = "#dcfce7";
-        statusBox.style.color = "#166534";
+        statusBox.style.background =
+            "#dcfce7";
+
+        statusBox.style.color =
+            "#166534";
     }
 
     else if (type === "error") {
 
-        statusBox.style.background = "#fee2e2";
-        statusBox.style.color = "#991b1b";
+        statusBox.style.background =
+            "#fee2e2";
+
+        statusBox.style.color =
+            "#991b1b";
     }
 
     else {
 
-        statusBox.style.background = "#eef2f7";
-        statusBox.style.color = "#222";
+        statusBox.style.background =
+            "#eef2f7";
+
+        statusBox.style.color =
+            "#222";
     }
 }
