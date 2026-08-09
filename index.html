@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>LogTen Importer</title>
+
+    <!-- =====================================================
+         STYLE DE LA PAGE
+         ===================================================== -->
+    <style>
+
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1450px;
+            margin: 30px auto;
+            padding: 0 20px;
+            background: #f5f7fa;
+            color: #222;
+        }
+
+        .card {
+            background: white;
+            padding: 28px;
+            border-radius: 14px;
+            box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+        }
+
+        h1 {
+            margin-top: 0;
+            margin-bottom: 12px;
+        }
+
+        h2 {
+            margin-top: 0;
+        }
+
+        .upload-zone {
+            display: flex;
+            align-items: center;
+            gap: 18px;
+            flex-wrap: wrap;
+            margin-top: 20px;
+        }
+
+        button {
+            padding: 11px 20px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 15px;
+            font-weight: 600;
+        }
+
+        button:hover {
+            opacity: 0.9;
+        }
+
+        #loadButton {
+            background: #2563eb;
+            color: white;
+        }
+
+        #importButton {
+            background: #16a34a;
+            color: white;
+            margin-top: 20px;
+        }
+
+        #status {
+            margin-top: 22px;
+            padding: 14px;
+            border-radius: 8px;
+            background: #eef2f7;
+        }
+
+        .table-container {
+            overflow-x: auto;
+            margin-top: 25px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th,
+        td {
+            padding: 11px 10px;
+            border-bottom: 1px solid #ddd;
+            text-align: left;
+            white-space: nowrap;
+        }
+
+        th {
+            background: #f1f5f9;
+        }
+
+        th:first-child,
+        td:first-child {
+            text-align: center;
+        }
+
+        input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            cursor: pointer;
+        }
+
+        /* Zone de prévisualisation de l'import LogTen */
+        #previewSection {
+            margin-top: 30px;
+            padding: 22px;
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+        }
+
+        textarea {
+            width: 100%;
+            box-sizing: border-box;
+            min-height: 230px;
+            margin-top: 10px;
+            padding: 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 7px;
+            font-family: Consolas, monospace;
+            font-size: 13px;
+            resize: vertical;
+        }
+
+        #logtenUrl {
+            min-height: 100px;
+        }
+
+        #openLogTenLink {
+            display: inline-block;
+            margin-top: 15px;
+            padding: 11px 18px;
+            background: #0f766e;
+            color: white;
+            text-decoration: none;
+            border-radius: 8px;
+            font-weight: 600;
+        }
+
+        .note {
+            color: #64748b;
+            font-size: 14px;
+        }
+
+    </style>
+</head>
+
+
+<body>
+
+    <div class="card">
+
+        <!-- =================================================
+             TITRE
+             ================================================= -->
+
+        <h1>LogTen Importer</h1>
+
+        <p>
+            Sélectionnez votre fichier de planning FlightProgram.ics.
+        </p>
+
+
+        <!-- =================================================
+             CHARGEMENT DU FICHIER
+             ================================================= -->
+
+        <div class="upload-zone">
+
+            <input
+                type="file"
+                id="icsFile"
+                accept=".ics"
+            >
+
+            <button id="loadButton">
+                Analyser le planning
+            </button>
+
+        </div>
+
+
+        <!-- =================================================
+             ÉTAT DU TRAITEMENT
+             ================================================= -->
+
+        <div id="status">
+            En attente d'un fichier ICS.
+        </div>
+
+
+        <!-- =================================================
+             TABLEAU DES VOLS
+             ================================================= -->
+
+        <div class="table-container">
+
+            <table id="flightsTable">
+
+                <thead>
+
+                    <tr>
+                        <th>Importer</th>
+                        <th>Date</th>
+                        <th>Vol</th>
+                        <th>De</th>
+                        <th>Vers</th>
+                        <th>Départ</th>
+                        <th>Arrivée</th>
+
+                        <th>PIC</th>
+                        <th>SIC</th>
+
+                        <!--
+                        Le premier crewcode cabine est considéré
+                        comme le chef de cabine / Purser.
+                        -->
+                        <th>CC</th>
+
+                        <!-- Les quatre autres sont les PNC -->
+                        <th>PNC 1</th>
+                        <th>PNC 2</th>
+                        <th>PNC 3</th>
+                        <th>PNC 4</th>
+                    </tr>
+
+                </thead>
+
+
+                <tbody>
+                    <!-- Les vols seront insérés ici par JavaScript -->
+                </tbody>
+
+            </table>
+
+        </div>
+
+
+        <!-- =================================================
+             BOUTON DE PRÉPARATION DE L'IMPORT
+             ================================================= -->
+
+        <button id="importButton">
+            Préparer l'import du vol sélectionné
+        </button>
+
+
+        <!-- =================================================
+             PRÉVISUALISATION DU PAQUET LOGTEN
+             ================================================= -->
+
+        <div id="previewSection" hidden>
+
+            <h2>Prévisualisation LogTen</h2>
+
+            <p class="note">
+                Vérification avant envoi vers LogTen.
+            </p>
+
+
+            <strong>JSON envoyé à LogTen :</strong>
+
+            <textarea
+                id="jsonPreview"
+                readonly
+            ></textarea>
+
+
+            <strong>URL LogTen encodée :</strong>
+
+            <textarea
+                id="logtenUrl"
+                readonly
+            ></textarea>
+
+
+            <!--
+            Sur un PC ce lien ne fonctionnera probablement pas,
+            car LogTen n'est pas installé.
+
+            Sur l'iPad, il permettra d'ouvrir LogTen.
+            -->
+
+            <a
+                id="openLogTenLink"
+                href="#"
+            >
+                Ouvrir dans LogTen
+            </a>
+
+        </div>
+
+
+    </div>
+
+
+    <!-- Chargement du programme JavaScript -->
+    <script src="app.js"></script>
+
+</body>
+
+</html>
