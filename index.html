@@ -3,12 +3,23 @@
 
 <head>
     <meta charset="UTF-8">
+
+    <!-- Permet un affichage correct sur iPad / iPhone -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>LogTen Importer</title>
 
+
+    <!-- =====================================================
+         STYLE DE LA PAGE
+         ===================================================== -->
+
     <style>
-        /* Aspect général */
+
+        /* -----------------------------------------------------
+           Aspect général
+           ----------------------------------------------------- */
+
         body {
             font-family: Arial, sans-serif;
             max-width: 1450px;
@@ -18,6 +29,7 @@
             color: #222;
         }
 
+
         /* Carte principale */
         .card {
             background: white;
@@ -26,43 +38,113 @@
             box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
         }
 
+
+        /* Titre */
         h1 {
             margin-top: 0;
+            margin-bottom: 5px;
         }
 
-        /* Zone de chargement */
-        .upload-zone {
-            display: flex;
-            align-items: center;
+
+        /* Petit numéro de version */
+        .version {
+            color: #64748b;
+            font-size: 13px;
+            margin-bottom: 25px;
+        }
+
+
+        /* -----------------------------------------------------
+           Zone permettant de choisir la source du planning
+           ----------------------------------------------------- */
+
+        .sources {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
             gap: 18px;
-            flex-wrap: wrap;
             margin-top: 20px;
         }
 
-        button {
+
+        .source-card {
+            border: 1px solid #e2e8f0;
+            background: #f8fafc;
+            padding: 20px;
+            border-radius: 12px;
+        }
+
+
+        .source-card h3 {
+            margin-top: 0;
+            margin-bottom: 8px;
+        }
+
+
+        .source-card p {
+            color: #64748b;
+            margin-top: 0;
+            font-size: 14px;
+        }
+
+
+        /* -----------------------------------------------------
+           Boutons
+           ----------------------------------------------------- */
+
+        button,
+        .button-link {
+            display: inline-block;
             padding: 11px 20px;
             border: none;
             border-radius: 8px;
             cursor: pointer;
             font-size: 15px;
             font-weight: 600;
+            text-decoration: none;
         }
 
-        button:hover {
+
+        button:hover,
+        .button-link:hover {
             opacity: 0.9;
         }
 
+
+        /* Analyse d'un fichier local */
         #loadButton {
             background: #2563eb;
             color: white;
+            margin-top: 15px;
         }
 
+
+        /* Chargement automatique depuis Transavia */
+        #transaviaButton {
+            background: #00a67d;
+            color: white;
+            margin-top: 10px;
+        }
+
+
+        /* Téléchargement manuel de secours */
+        #downloadTransavia {
+            background: #e2e8f0;
+            color: #334155;
+            margin-top: 10px;
+        }
+
+
+        /* Import vers LogTen */
         #importButton {
             background: #16a34a;
             color: white;
         }
 
-        /* Zone d'état */
+
+        /* -----------------------------------------------------
+           Zone d'état
+           ----------------------------------------------------- */
+
         #status {
             margin-top: 22px;
             padding: 14px;
@@ -70,31 +152,22 @@
             background: #eef2f7;
         }
 
-        /* Barre sous le tableau */
-        .actions {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 20px;
-            margin-top: 20px;
-            flex-wrap: wrap;
-        }
 
-        #selectionCount {
-            font-weight: 600;
-            color: #475569;
-        }
+        /* -----------------------------------------------------
+           Tableau
+           ----------------------------------------------------- */
 
-        /* Tableau */
         .table-container {
             overflow-x: auto;
             margin-top: 25px;
         }
 
+
         table {
             width: 100%;
             border-collapse: collapse;
         }
+
 
         th,
         td {
@@ -104,14 +177,17 @@
             white-space: nowrap;
         }
 
+
         th {
             background: #f1f5f9;
         }
+
 
         th:first-child,
         td:first-child {
             text-align: center;
         }
+
 
         input[type="checkbox"] {
             width: 18px;
@@ -119,7 +195,31 @@
             cursor: pointer;
         }
 
-        /* Prévisualisation technique */
+
+        /* -----------------------------------------------------
+           Barre d'actions
+           ----------------------------------------------------- */
+
+        .actions {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px;
+            margin-top: 20px;
+            flex-wrap: wrap;
+        }
+
+
+        #selectionCount {
+            font-weight: 600;
+            color: #475569;
+        }
+
+
+        /* -----------------------------------------------------
+           Prévisualisation LogTen
+           ----------------------------------------------------- */
+
         #previewSection {
             margin-top: 30px;
             padding: 22px;
@@ -127,6 +227,7 @@
             border: 1px solid #e2e8f0;
             border-radius: 10px;
         }
+
 
         textarea {
             width: 100%;
@@ -140,6 +241,7 @@
             font-size: 12px;
         }
 
+
         #openLogTenLink {
             display: inline-block;
             margin-top: 15px;
@@ -150,40 +252,133 @@
             border-radius: 8px;
             font-weight: 600;
         }
+
+
+        /* -----------------------------------------------------
+           Fichier local
+           ----------------------------------------------------- */
+
+        #icsFile {
+            max-width: 100%;
+        }
+
     </style>
+
 </head>
+
 
 <body>
 
 <div class="card">
 
+
+    <!-- =====================================================
+         TITRE
+         ===================================================== -->
+
     <h1>LogTen Importer</h1>
 
-    <p>Sélectionnez votre fichier de planning FlightProgram.ics.</p>
+    <div class="version">
+        v0.3
+    </div>
 
-    <!-- Chargement du planning -->
-    <div class="upload-zone">
 
-        <input
-            type="file"
-            id="icsFile"
-            accept=".ics"
-        >
+    <!-- =====================================================
+         CHOIX DE LA SOURCE DU PLANNING
+         ===================================================== -->
 
-        <button id="loadButton">
-            Analyser le planning
-        </button>
+    <div class="sources">
+
+
+        <!-- -------------------------------------------------
+             OPTION 1 : FICHIER LOCAL
+             ------------------------------------------------- -->
+
+        <div class="source-card">
+
+            <h3>📂 Fichier ICS local</h3>
+
+            <p>
+                Utilisez un fichier FlightProgram.ics déjà enregistré
+                sur votre PC ou votre iPad.
+            </p>
+
+
+            <input
+                type="file"
+                id="icsFile"
+                accept=".ics"
+            >
+
+
+            <br>
+
+
+            <button id="loadButton">
+                Analyser le fichier
+            </button>
+
+        </div>
+
+
+        <!-- -------------------------------------------------
+             OPTION 2 : TRANSAVIA
+             ------------------------------------------------- -->
+
+        <div class="source-card">
+
+            <h3>🌐 Planning Transavia</h3>
+
+            <p>
+                Tente de récupérer directement votre planning depuis
+                CrewWebPlus. Vous devez être connecté au portail Transavia.
+            </p>
+
+
+            <button id="transaviaButton">
+                Charger depuis Transavia
+            </button>
+
+
+            <br>
+
+
+            <!--
+            Solution de secours :
+
+            ce lien ouvre directement GetICS.
+            La session Okta existante sera utilisée par Safari.
+            -->
+
+            <a
+                id="downloadTransavia"
+                class="button-link"
+                href="https://planning.to.aero/FlightProgram/GetICS"
+                target="_blank"
+            >
+                Télécharger le fichier ICS
+            </a>
+
+        </div>
 
     </div>
 
 
-    <!-- État du traitement -->
+    <!-- =====================================================
+         ÉTAT DU TRAITEMENT
+         ===================================================== -->
+
     <div id="status">
-        En attente d'un fichier ICS.
+
+        Choisissez un fichier local ou chargez votre planning Transavia.
+
     </div>
 
 
-    <!-- Tableau -->
+    <!-- =====================================================
+         TABLEAU DES VOLS
+         ===================================================== -->
+
     <div class="table-container">
 
         <table id="flightsTable">
@@ -192,19 +387,23 @@
 
                 <tr>
 
+                    <!-- Case permettant de sélectionner tous les vols -->
                     <th>
-                        <!-- Sélectionne ou désélectionne tous les vols -->
+
                         <input
                             type="checkbox"
                             id="selectAll"
                             title="Tout sélectionner"
                         >
+
                     </th>
+
 
                     <th>Date</th>
                     <th>Vol</th>
                     <th>De</th>
                     <th>Vers</th>
+
                     <th>Départ</th>
                     <th>Arrivée</th>
 
@@ -212,6 +411,7 @@
                     <th>SIC</th>
 
                     <th>CC</th>
+
                     <th>PNC 1</th>
                     <th>PNC 2</th>
                     <th>PNC 3</th>
@@ -221,8 +421,14 @@
 
             </thead>
 
+
             <tbody>
-                <!-- Rempli automatiquement par JavaScript -->
+
+                <!--
+                Les vols seront insérés automatiquement
+                par app.js
+                -->
+
             </tbody>
 
         </table>
@@ -230,12 +436,16 @@
     </div>
 
 
-    <!-- Actions d'import -->
+    <!-- =====================================================
+         ACTIONS
+         ===================================================== -->
+
     <div class="actions">
 
         <div id="selectionCount">
             0 vol sélectionné
         </div>
+
 
         <button id="importButton">
             Importer les vols sélectionnés
@@ -244,12 +454,22 @@
     </div>
 
 
-    <!-- Prévisualisation -->
-    <div id="previewSection" hidden>
+    <!-- =====================================================
+         PRÉVISUALISATION LOGTEN
+         ===================================================== -->
 
-        <h2>Import prêt</h2>
+    <div
+        id="previewSection"
+        hidden
+    >
+
+        <h2>
+            Import prêt
+        </h2>
+
 
         <p id="previewSummary"></p>
+
 
         <details>
 
@@ -257,14 +477,22 @@
                 Afficher les données techniques
             </summary>
 
-            <p><strong>JSON :</strong></p>
+
+            <p>
+                <strong>JSON :</strong>
+            </p>
+
 
             <textarea
                 id="jsonPreview"
                 readonly
             ></textarea>
 
-            <p><strong>URL LogTen :</strong></p>
+
+            <p>
+                <strong>URL LogTen :</strong>
+            </p>
+
 
             <textarea
                 id="logtenUrl"
@@ -286,7 +514,7 @@
 </div>
 
 
-<!-- Programme -->
+<!-- Chargement du programme JavaScript -->
 <script src="app.js"></script>
 
 </body>
